@@ -1,148 +1,103 @@
-# StockPilot AI (MVP)
+# StockPilot
 
-Centralized inventory management system with WhatsApp notifications and a
-conversational chat interface — built as the foundation for an AI-powered
-WhatsApp inventory assistant.
+StockPilot is an inventory and operations workspace for small retailers and wholesalers. The project is being built incrementally, starting with a secure, testable application foundation.
 
-## Stack
+> **Current status:** Phase 1 foundation. The API health endpoints and initial web shell are implemented. Authentication, inventory workflows, WhatsApp messaging, alerts and analytics are not implemented yet.
 
-| Layer      | Technology |
-|------------|------------|
-| Frontend   | Next.js (App Router) + React + TypeScript + Tailwind CSS |
-| Backend    | FastAPI (Python) |
-| Database   | PostgreSQL (Supabase-compatible) via SQLAlchemy |
-| Auth       | JWT + Role Based Access Control (Admin / Manager / Employee) |
-| Messaging  | Meta WhatsApp Cloud API (simulated/logged until credentials are set) |
-| Scheduling | APScheduler (daily + weekly reports) |
-| Deployment | Docker / docker-compose |
+## Technology
 
-## Project structure
+| Layer | Technology |
+| --- | --- |
+| Web | Next.js 15, React 19, TypeScript, Tailwind CSS |
+| API | FastAPI, Python 3.12 |
+| Data access | SQLAlchemy 2 |
+| Database | PostgreSQL 16 |
+| Tests / lint | pytest, HTTPX, Ruff |
+| Local orchestration | Docker Compose |
+| CI | GitHub Actions |
 
-```
-stockpilot/
-├── backend/
-│   └── app/
-│       ├── api/          # FastAPI routers (auth, parts, inventory, chat, ...)
-│       ├── models/        # SQLAlchemy models
-│       ├── schemas/       # Pydantic request/response schemas
-│       ├── services/      # Business logic (inventory, reports, chat parser)
-│       ├── database/      # DB session + seed script
-│       ├── auth/          # JWT + RBAC dependencies
-│       ├── scheduler/     # APScheduler jobs
-│       └── whatsapp/      # WhatsApp Cloud API client
-└── frontend/
-    ├── app/                # Next.js routes (dashboard, inventory, chat, ...)
-    ├── components/         # Sidebar, Navbar, UI primitives
-    ├── hooks/              # useAuth
-    └── services/           # API client + TypeScript types
-```
+## Repository layout
 
-## Quick start (Docker)
-
-```bash
-cp backend/.env.example backend/.env      # edit as needed
-docker compose up --build
+```text
+backend/
+  app/
+    core/config.py       # Environment-based settings
+    db/session.py        # SQLAlchemy engine and session dependency
+    main.py              # FastAPI app and health endpoints
+  tests/                 # API smoke tests
+  Dockerfile
+frontend/
+  app/                   # Next.js App Router application
+  Dockerfile
+.github/workflows/
+  ci.yml                 # Backend checks and frontend production build
+  telegram-test.yml      # Manual Telegram delivery test
+docker-compose.yml
+.env.example
 ```
 
-- Backend: http://localhost:8000 (docs at `/docs`)
-- Frontend: http://localhost:3000
+## Run locally with Docker
 
-The backend auto-creates tables on startup for local development. Run the
-seed script once the containers are up to get a login and sample data:
+1. Install Docker Desktop (or Docker Engine with the Compose plugin).
+2. Copy the root environment template: `cp .env.example .env` (Windows PowerShell: `Copy-Item .env.example .env`).
+3. Edit `.env`. Set a strong, URL-safe `POSTGRES_PASSWORD` and a randomly generated `JWT_SECRET_KEY` of at least 32 characters. Never commit `.env`.
+4. Start the stack: `docker compose up --build`.
+5. Open:
+   - Web workspace: http://localhost:3000
+   - API health: http://localhost:8000/health
+   - API readiness (includes database): http://localhost:8000/health/ready
+   - Interactive API docs: http://localhost:8000/docs
 
-```bash
-docker compose exec backend python -m app.database.seed
-```
+Stop with `docker compose down`. Add `-v` only if you intentionally want to delete the local PostgreSQL volume and its data.
 
-Login with **admin@stockpilot.ai / Admin@123**.
+## Run checks without Docker
 
-## Quick start (without Docker)
+Backend (Python 3.12 recommended):
 
-**Backend**
 ```bash
 cd backend
-python -m venv venv && source venv/bin/activate
+python -m venv .venv
+# Activate the environment, then:
 pip install -r requirements.txt
-cp .env.example .env   # point DATABASE_URL at your Postgres/Supabase instance
-python -m app.database.seed   # creates tables + admin user + sample parts
-uvicorn main:app --reload
+ruff check app tests
+pytest
 ```
 
-**Frontend**
+Frontend (Node.js 20):
+
 ```bash
 cd frontend
-cp .env.local.example .env.local
 npm install
-npm run dev
+npm run build
 ```
 
-## Core features implemented in this MVP
+## API endpoints
 
-- Central inventory: create/update/delete/search/filter/paginate parts
-- Stock In / Stock Out / Manual Stock Update, each writing an immutable
-  transaction log entry (previous stock → new stock)
-- Automatic low-stock alerts (`current_stock <= minimum_stock`), stored in
-  the Alerts table and sent to WhatsApp (or logged, if not configured)
-- Daily report (6 PM) and weekly report (Monday 8 AM) via APScheduler,
-  also viewable in the dashboard
-- Chat Assistant page that parses commands like "Add 20 Bearings",
-  "Sold 5 Bearings", "Update Bearing stock to 120", "Search Alternator",
-  "Show low stock", "Inventory Report" using regex/keyword matching
-  (`app/services/chat_parser.py`) and executes the matching inventory
-  operation. This endpoint (`POST /chat`) is designed to receive real
-  WhatsApp webhook messages unchanged once that's wired up.
-- JWT auth with role-based access control (Admin/Manager/Employee)
-- Every inventory mutation is logged; every HTTP request is logged via
-  middleware
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/` | API metadata |
+| GET | `/health` | Liveness check; does not require the database |
+| GET | `/health/ready` | Readiness check; verifies database connectivity |
 
-## API overview
+## Environment and security notes
 
-Full interactive docs are served at `/docs` (Swagger) once the backend is
-running. Key endpoints:
+- Secrets and local environment files are excluded by `.gitignore`; only example templates are committed.
+- Docker Compose intentionally refuses to start without `POSTGRES_PASSWORD` and `JWT_SECRET_KEY`.
+- The JWT secret setting is reserved for the authentication phase; token issuance and authentication are not implemented in this phase.
+- The development-only default in backend settings is not suitable for deployment. Set a strong secret through the environment before adding authentication.
+- Use URL-safe characters for the database password in the Compose connection URL. Never put real credentials in source code, README files, screenshots or issue comments.
+- CORS currently allows the local web origin. Review and restrict origins for each deployed environment.
+- This starter is not yet production-hardened. Add migrations, non-root containers, rate limiting, secret management, observability and deployment-specific policies before production use.
 
-```
-POST   /auth/register            POST /auth/login          GET /auth/me
-GET    /parts                    POST /parts                GET/PUT/DELETE /parts/{id}
-POST   /inventory/stock-in       POST /inventory/stock-out  PUT /inventory/update
-GET    /inventory/search
-GET    /transactions
-GET    /alerts
-GET    /dashboard/summary
-GET    /reports/daily            GET /reports/weekly
-POST   /chat
-GET    /suppliers                POST/PUT/DELETE /suppliers/{id}
-GET    /users (Admin only)       POST /users (Admin only)
-```
+## Roadmap
 
-## WhatsApp setup
+- [x] Phase 1 — Project structure, configuration, database connection foundation, health endpoints, web shell, Docker Compose and CI checks
+- [ ] Phase 2 — User accounts, password hashing, JWT authentication and role-based access control
+- [ ] Phase 3 — Products, categories, suppliers, stock movements and immutable inventory history
+- [ ] Phase 4 — Low-stock alerts, dashboard metrics and scheduled reports
+- [ ] Phase 5 — WhatsApp Cloud API webhooks and natural-language inventory assistant
+- [ ] Phase 6 — Alembic migrations, expanded automated tests, security hardening and deployment
 
-Set these in `backend/.env`:
+## Development workflow
 
-```
-WHATSAPP_TOKEN=your-meta-cloud-api-token
-WHATSAPP_PHONE_NUMBER_ID=your-phone-number-id
-WHATSAPP_ADMIN_NUMBERS=911234567890,919876543210
-```
-
-Until these are set, the app runs in simulated mode: all outgoing messages
-are written to the backend logs instead of sent, so you can develop and
-test everything else without a live WhatsApp Business account.
-
-## Roadmap (next phases)
-
-This MVP intentionally does not include everything from the original
-brief in one pass — it establishes a clean, working foundation. Suggested
-next phases, in order:
-
-1. **Alembic migrations** — replace `create_all()` with versioned migrations
-   before production use.
-2. **Incoming WhatsApp webhook** — wire `POST /chat`'s logic into a real
-   Meta webhook endpoint so customers can message the business number directly.
-3. **AI-powered chat parsing** — swap `chat_parser.parse_message()` for an
-   LLM call (OpenAI or Claude); the rest of the system doesn't need to change.
-4. **Richer dashboard analytics** — trend charts, per-category breakdowns.
-5. **Audit/request logging to persistent storage** (currently stdout only).
-6. **Automated tests** — pytest for backend services, Playwright/RTL for frontend.
-7. **shadcn/ui component adoption** — the frontend currently uses small
-   hand-rolled primitives styled to match shadcn conventions; running the
-   shadcn CLI can swap these in directly if richer components are needed.
+Application changes are developed on feature branches and proposed through pull requests. GitHub Actions runs backend tests/lint and a frontend production build for review. Telegram delivery has a separate manually triggered workflow; it is a notification test, not an autonomous development agent.
