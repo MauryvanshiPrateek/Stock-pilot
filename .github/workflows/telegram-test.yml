@@ -1,0 +1,51 @@
+name: Telegram Notification Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  telegram-test:
+    name: Send test message
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate Telegram secrets
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          if [[ -z "$TELEGRAM_BOT_TOKEN" || -z "$TELEGRAM_CHAT_ID" ]]; then
+            echo "::error::Missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID repository secret."
+            exit 1
+          fi
+
+      - name: Send Telegram test notification
+        shell: bash
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          message="$(printf 'StockPilot Telegram integration test\nRepository: %s\nBranch: %s\nStatus: GitHub Actions reached the notification step successfully.\nRun: %s' "$REPOSITORY" "$BRANCH" "$RUN_URL")"
+          response_file="$(mktemp)"
+          trap 'rm -f "$response_file"' EXIT
+
+          http_code="$(curl --silent --show-error \
+            --output "$response_file" \
+            --write-out '%{http_code}' \
+            --request POST \
+            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+            --data-urlencode "text=$message" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage")"
+
+          if [[ "$http_code" != "200" ]] || ! grep -q '"ok":true' "$response_file"; then
+            echo "::error::Telegram rejected the notification (HTTP $http_code). Check the repository secrets and bot chat."
+            exit 1
+          fi
+
+          echo "Telegram test notification sent successfully."
